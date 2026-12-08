@@ -1,0 +1,37 @@
+# Environnement virtuel
+.venv/
+venv/
+env/
+
+# Fichiers Python compilés
+__pycache__/
+*.pyc
+*.pyo
+
+# Données générées (volumineuses, reproductibles via le générateur)
+data/source/
+data/raw/
+data/processed/
+data/rejected/
+
+# Entrepôt DuckDB
+warehouse/*.duckdb
+warehouse/*.db
+
+# Logs
+logs/
+
+# Rapports générés
+reports/
+
+# Secrets et configuration locale
+.env
+*.env
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
