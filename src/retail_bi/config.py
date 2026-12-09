@@ -51,14 +51,14 @@ class ApiConfig:
 
 @dataclass(frozen=True)
 class QualityConfig:
-    max_rejection_rate:    float = 0.05  # Arrêt pipeline si > 5% rejetées
-    max_duplicate_rate:    float = 0.02  # Alerte si > 2% doublons
-    required_sales_cols:   tuple = (
+    max_rejection_rate:     float = 0.05
+    max_duplicate_rate:     float = 0.02
+    required_sales_cols:    tuple = (
         "line_id", "order_id", "order_date", "product_id",
         "customer_id", "store_id", "quantity", "unit_price_mad",
         "discount_rate", "status",
     )
-    required_product_cols: tuple = (
+    required_product_cols:  tuple = (
         "product_id", "product_name", "category", "unit_cost_mad",
     )
     required_customer_cols: tuple = (
