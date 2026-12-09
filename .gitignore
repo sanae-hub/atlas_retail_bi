@@ -40,3 +40,7 @@ reports/
 # OS
 .DS_Store
 Thumbs.db
+
+# Fichiers créés par pip et pytest
+*.egg-info/
+.pytest_cache/

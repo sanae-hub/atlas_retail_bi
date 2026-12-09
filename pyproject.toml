@@ -1,11 +1,12 @@
 [build-system]
-requires = ["setuptools>=42"]
+requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "retail_bi"
+name = "retail-bi"
 version = "0.1.0"
-requires-python = ">=3.11"
+requires-python = ">=3.11,<3.13"
+dependencies = ["pandas", "numpy", "pyarrow", "openpyxl", "requests"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -1,67 +1,37 @@
-# Atlas Retail BI
+# Atlas Retail BI (Advanced Python, Master BDIA)
 
-Plateforme de Business Intelligence pour Atlas Retail — Master Big Data & IA.
-
-## Installation
+## Setup
 
 ```bash
 python -m venv .venv
-.venv\Scripts\activate        # Windows
-source .venv/bin/activate     # macOS/Linux
+.venv\Scripts\activate          # Mac/Linux: source .venv/bin/activate
 pip install -r requirements.txt
+pip install -e .
 ```
 
-## Commandes
+## 1. Generate the source data (reproducible, seed 42)
 
 ```bash
-# 1. Générer les données
 python scripts/generate_data.py
+```
 
-# 2. Démarrer l'API locale (stores.json)
+Creates in `data/source/`: `clean/sales.csv` (reference), `dirty/sales.csv`, `products.xlsx`,
+`customers.sqlite`, `stores.json` and `anomaly_manifest.json`.
+These files are generated, so they are not committed to Git.
+See `docs/data_dictionary.md` for types, keys and anomalies.
+
+## 2. Start the local API (keep this terminal open)
+
+```bash
 python scripts/serve_api.py
-
-# 3. Lancer le pipeline ETL
-python -m retail_bi.pipeline
-
-# 4. Lancer les tests
-pytest tests/
-
-# 5. Démarrer le dashboard
-streamlit run dashboard/app.py
-
-# 6. Démarrer l'orchestration Prefect
-prefect worker start
 ```
 
-## Structure du projet
+Check it: open http://127.0.0.1:8000/stores in a browser (8 stores in JSON).
 
+## 3. Extract the four sources to raw Parquet (second terminal, venv activated)
+
+```bash
+python -m retail_bi.extract
 ```
-atlas_retail_bi/
-├── data/
-│   ├── source/       # Fichiers sources originaux (CSV, Excel, SQLite)
-│   ├── raw/          # Snapshots Parquet immutables après extraction
-│   ├── processed/    # Données nettoyées et validées
-│   └── rejected/     # Lignes rejetées avec raison
-├── src/retail_bi/
-│   ├── config.py         # Configuration globale
-│   ├── extract.py        # Extracteurs (CSV, Excel, SQLite, API)
-│   ├── transform.py      # Nettoyage et enrichissement
-│   ├── validate.py       # Validation qualité
-│   ├── load.py           # Chargement DuckDB star schema
-│   ├── kpis.py           # Calcul des KPIs analytiques
-│   ├── pipeline.py       # Orchestration ETL
-│   └── orchestration.py  # Flows Prefect
-├── dashboard/
-│   └── app.py        # Dashboard Streamlit 5 pages
-├── scripts/
-│   ├── generate_data.py  # Générateur de données synthétiques
-│   └── serve_api.py      # Serveur API local pour stores.json
-├── tests/
-│   ├── test_pipeline.py  # Tests ETL
-│   └── test_kpis.py      # Tests KPIs
-├── warehouse/        # Fichiers DuckDB (non commités)
-├── logs/             # Logs des runs ETL (non commités)
-├── reports/          # Rapports qualité générés (non commités)
-├── requirements.txt
-└── README.md
-```
+
+Creates a new timestamped folder in `data/raw/` for each run.
