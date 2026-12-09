@@ -64,7 +64,7 @@ class QualityConfig:
     required_customer_cols: tuple = (
         "customer_id", "customer_name", "segment", "city",
     )
-    required_store_cols:    tuple = (
+    required_store_cols:   tuple = (
         "store_id", "store_name", "city", "region",
     )
 
