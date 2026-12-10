@@ -16,7 +16,7 @@ class DataPaths:
     reports:   Path = ROOT / "reports"
 
     # Fichiers sources
-    sales_csv:        Path = ROOT / "data" / "source" / "sales.csv"
+    sales_csv:        Path = ROOT / "data" / "source" / "clean" / "sales.csv"
     products_excel:   Path = ROOT / "data" / "source" / "products.xlsx"
     customers_sqlite: Path = ROOT / "data" / "source" / "customers.sqlite"
     stores_json:      Path = ROOT / "data" / "source" / "stores.json"
