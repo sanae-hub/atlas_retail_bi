@@ -5,7 +5,7 @@ import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-
+from decimal import Decimal, ROUND_HALF_UP
 import numpy as np
 import pandas as pd
 from pandas.api.types import (
@@ -175,11 +175,21 @@ def validate_data_types(
 
             valid = is_integer_dtype(series.dtype)
 
+
         elif expected_type == "numeric":
 
             valid = (
-                is_numeric_dtype(series.dtype)
-                and series.dtype.kind in "iuf"
+            (
+            is_numeric_dtype(series.dtype)
+            and series.dtype.kind in "iuf"
+            )
+            or (
+            series.dtype == "object"
+            and not series.dropna().empty
+            and series.dropna().map(
+                lambda value: isinstance(value, Decimal)
+            ).all()
+            )
             )
 
         else:
@@ -458,26 +468,40 @@ def validate_financial_consistency(
             "Valeurs financières manquantes ou non finies."
         )
 
-    # Vérification du chiffre d'affaires net
+    
 
-    expected_revenue = (
-        sales["quantity"]
-        * sales["unit_price_mad"]
-        * (1 - sales["discount_rate"])
-    ).round(2)
+# Recalcul indépendant des indicateurs financiers
 
-    # Vérification du coût total
+    centime = Decimal("0.01")
 
-    expected_cost = (
-        sales["quantity"]
-        * sales["unit_cost_mad"]
-    ).round(2)
+    revenues = []
+    costs = []
+    profits = []
 
-    # Vérification du bénéfice brut
+    for row in sales.itertuples(index=False):
 
-    expected_profit = (
-        expected_revenue - expected_cost
-    ).round(2)
+        quantity = Decimal(int(row.quantity))
+        price = Decimal(str(row.unit_price_mad))
+        discount = Decimal(str(row.discount_rate))
+        cost = Decimal(str(row.unit_cost_mad))
+
+        revenue = (
+            quantity * price * (Decimal("1") - discount)
+        ).quantize(centime, rounding=ROUND_HALF_UP)
+
+        total_cost = (
+            quantity * cost
+        ).quantize(centime, rounding=ROUND_HALF_UP)
+
+        profit = revenue - total_cost
+
+        revenues.append(revenue)
+        costs.append(total_cost)
+        profits.append(profit)
+
+    expected_revenue = pd.Series(revenues, index=sales.index)
+    expected_cost = pd.Series(costs, index=sales.index)
+    expected_profit = pd.Series(profits, index=sales.index)
 
     checks = {
 

@@ -6,6 +6,9 @@ from decimal import Decimal, ROUND_HALF_UP
 import numpy as np
 import pandas as pd
 
+from datetime import datetime, timezone
+from .validate import run_validation
+
 
 # 1. Chargement des données brutes
 
@@ -45,7 +48,7 @@ def normalize_data(df: pd.DataFrame) -> pd.DataFrame:
 
     for col in df.columns:
 
-        if col.endswith("_id"):
+        if col.endswith("_id") and col != "_source_row_id":
 
             df[col] = df[col].astype("string").str.upper()
 
@@ -91,7 +94,15 @@ def normalize_data(df: pd.DataFrame) -> pd.DataFrame:
 
 def remove_exact_duplicates(sales: pd.DataFrame):
 
-    mask = sales.duplicated(keep="first")
+    columns = [
+        col for col in sales.columns
+        if col != "_source_row_id"
+    ]
+
+    mask = sales.duplicated(
+        subset=columns,
+        keep="first"
+    )
 
     duplicates = sales.loc[mask].copy()
 
@@ -556,6 +567,9 @@ def main():
 
     raw_count = len(tables["sales"])
 
+    # Identification unique des lignes sources
+    tables["sales"]["_source_row_id"] = np.arange(raw_count)
+
     # Suppression des doublons exacts
 
     sales, duplicates = remove_exact_duplicates(
@@ -765,7 +779,41 @@ def main():
         raise ValueError(
             "Erreur de réconciliation des données."
         )
+    
+    # 15. Exécution du Quality Gate
 
+    print("\n--- QUALITY GATE ---")
+
+    run_id = datetime.now(timezone.utc).strftime(
+        "%Y%m%dT%H%M%S%fZ"
+    )
+
+    report = run_validation(
+        raw_sales=tables["sales"],
+        sales=enriched,
+        products=products,
+        customers=customers,
+        stores=stores,
+        cancelled=cancelled,
+        duplicates=duplicates,
+        rejected=rejected,
+        run_id=run_id,
+        output_folder=Path("data/quality")
+    )
+
+    # Retour des données validées pour le Data Warehouse
+
+    return {
+        "sales": enriched,
+        "products": products,
+        "customers": customers,
+        "stores": stores,
+        "cancelled": cancelled,
+        "duplicates": duplicates,
+        "rejected": rejected,
+        "quality_report": report
+    }
+ 
 
 if __name__ == "__main__":
     main()

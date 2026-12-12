@@ -18,6 +18,7 @@ data/source/
 data/raw/
 data/processed/
 data/rejected/
+data/quality/
 
 # Entrepôt DuckDB
 warehouse/*.duckdb
