@@ -2,6 +2,7 @@
 import json
 import logging
 import sqlite3
+import tempfile
 import time
 import uuid
 from abc import ABC, abstractmethod
@@ -14,6 +15,7 @@ from pathlib import Path
 
 import pandas as pd
 import requests
+
 
 log = logging.getLogger(__name__)
 
@@ -126,18 +128,63 @@ class ExtractResult:
 
 
 @timed
-def run_extraction(extractors: list[Extractor], raw_dir: Path) -> list[ExtractResult]:
+def run_extraction(
+    extractors: list[Extractor],
+    raw_dir: Path
+) -> list[ExtractResult]:
+
     run_id = uuid.uuid4().hex[:8]
     now = datetime.now(timezone.utc)
+
     folder = raw_dir / f"{now:%Y%m%dT%H%M%S}_{run_id}"
-    folder.mkdir(parents=True, exist_ok=False)  # jamais d'écrasement
+
+    raw_dir.mkdir(parents=True, exist_ok=True)
+
     results = []
-    for extractor in extractors:
-        df = extractor.extract()
-        df.to_parquet(folder / f"{extractor.name}.parquet", index=False)
-        results.append(ExtractResult(extractor.name, now.isoformat(), len(df), run_id))
-        log.info("%s : %d lignes", extractor.name, len(df))
-    (folder / "metadata.json").write_text(json.dumps([asdict(r) for r in results], indent=2))
+
+    with tempfile.TemporaryDirectory(
+        dir=raw_dir,
+        prefix=".tmp_"
+    ) as temp_dir:
+
+        temp_folder = Path(temp_dir)
+
+        # Extraction des différentes sources
+        for extractor in extractors:
+
+            df = extractor.extract()
+
+            df.to_parquet(
+                temp_folder / f"{extractor.name}.parquet",
+                index=False
+            )
+
+            results.append(
+                ExtractResult(
+                    extractor.name,
+                    now.isoformat(),
+                    len(df),
+                    run_id
+                )
+            )
+
+            log.info("%s : %d lignes", extractor.name, len(df))
+
+        # Sauvegarde des métadonnées
+        (temp_folder / "metadata.json").write_text(
+            json.dumps(
+                [asdict(r) for r in results],
+                indent=2
+            ),
+            encoding="utf-8"
+        )
+
+        # Publication du snapshot complet
+        if folder.exists():
+            raise FileExistsError(folder)
+
+        temp_folder.rename(folder)
+
     return results
 
 
