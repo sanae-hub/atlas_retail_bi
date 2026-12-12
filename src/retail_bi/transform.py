@@ -801,7 +801,17 @@ def main():
         output_folder=Path("data/quality")
     )
 
-    # Retour des données validées pour le Data Warehouse
+    # Sauvegarde dans data/processed/
+
+    processed_dir = Path("data/processed")
+    processed_dir.mkdir(parents=True, exist_ok=True)
+
+    enriched.to_parquet(processed_dir / "sales.parquet", index=False)
+    products.to_parquet(processed_dir / "products.parquet", index=False)
+    customers.to_parquet(processed_dir / "customers.parquet", index=False)
+    stores.to_parquet(processed_dir / "stores.parquet", index=False)
+
+    print(f"\nProcessed data saved: {processed_dir}")
 
     return {
         "sales": enriched,
