@@ -24,7 +24,7 @@ SELECT f.line_id, f.order_id, f.customer_id, f.product_id, f.store_id,
        c.customer_name, c.segment, c.city AS customer_city,
        s.store_name, s.city AS store_city, s.region,
        f.quantity, f.unit_price_mad, f.discount_rate, f.unit_cost_mad,
-       f.net_revenue, f.cost, f.gross_profit
+       f.net_revenue_mad AS net_revenue, f.total_cost_mad AS cost, f.gross_profit_mad AS gross_profit
 FROM fact_sales f
 JOIN dim_date d     USING (date_id)
 JOIN dim_product p  USING (product_id)
@@ -33,6 +33,7 @@ JOIN dim_store s    USING (store_id)
 """
 
 MONEY = ["unit_price_mad", "unit_cost_mad", "net_revenue", "cost", "gross_profit"]
+# Aliases: net_revenue_mad→net_revenue, total_cost_mad→cost, gross_profit_mad→gross_profit
 
 
 @dataclass(frozen=True)

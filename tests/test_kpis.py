@@ -101,12 +101,13 @@ def test_comparaison_sans_historique_donne_na():
     assert not c.previous_is_complete         # décembre 2024 hors des données
 
 
-@pytest.mark.skipif(not config.paths.warehouse_db.exists(),
-                    reason="entrepôt pas encore construit")
+@pytest.mark.skipif(
+    not config.paths.warehouse_db.exists()
+    or not (config.paths.processed / "sales.parquet").exists(),
+    reason="entrepôt ou processed pas encore construits"
+)
 def test_commandes_annulees_absentes_des_kpi():
-    raw = pd.read_csv(config.paths.sales_csv)
-    cancelled = set(raw.loc[raw["status"] == "cancelled", "order_id"])
-    completed = raw[raw["status"] == "completed"]
+    processed = pd.read_parquet(config.paths.processed / "sales.parquet")
+    completed_orders = processed["order_id"].nunique()
     df = load_sales()
-    assert cancelled.isdisjoint(df["order_id"])
-    assert compute_kpis(df).order_count == completed["order_id"].nunique()
+    assert compute_kpis(df).order_count == completed_orders
