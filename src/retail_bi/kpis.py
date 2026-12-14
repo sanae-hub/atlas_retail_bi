@@ -118,7 +118,12 @@ def customer_stats(df: pd.DataFrame, by: list[str]) -> pd.DataFrame:
 
 
 def compute_kpis(df: pd.DataFrame) -> KpiSummary:
-    """Calcule tous les KPI sur la population filtrée."""
+    """Calcule tous les KPI sur la population filtrée.
+
+    Effet des filtres : avec un filtre produit ou catégorie, une commande ne
+    compte que ses lignes retenues. Le panier moyen devient alors le montant
+    moyen dépensé par commande dans cette sélection, pas le ticket complet.
+    """
     revenue = round(float(df["net_revenue"].sum()), 2)
     cogs = round(float(df["cost"].sum()), 2)
     orders = int(df["order_id"].nunique())          # commandes distinctes, pas lignes
@@ -149,8 +154,8 @@ def monthly_series(df: pd.DataFrame, f: Filters = Filters()) -> pd.DataFrame:
     """
     data_start = pd.Timestamp(config.datagen.date_start)
     data_end = pd.Timestamp(config.datagen.date_end)
-    start = max(pd.Timestamp(f.start), data_start) if f.start is not None else data_start
-    end = min(pd.Timestamp(f.end), data_end) if f.end is not None else data_end
+    start = pd.Timestamp(f.start) if f.start is not None else data_start
+    end = pd.Timestamp(f.end) if f.end is not None else data_end
     months = pd.period_range(start, end, freq="M")
     if len(months) == 0:
         return pd.DataFrame(columns=["month", "net_revenue", "gross_profit", "order_count",
@@ -178,6 +183,16 @@ def monthly_series(df: pd.DataFrame, f: Filters = Filters()) -> pd.DataFrame:
     out["growth_pct"] = (100 * (out["net_revenue"] - prev) / prev).round(2)
     out["is_partial"] = (out["month"].dt.start_time < start) | (
         out["month"].dt.end_time.dt.normalize() > end)
+
+    # "ventes" / "zero_verifie" (couvert, aucune vente) / "manquant" (hors données)
+    covered = ((out["month"] >= data_start.to_period("M"))
+               & (out["month"] <= data_end.to_period("M")))
+    out["data_status"] = np.where(
+        ~covered, "manquant",
+        np.where(out["order_count"] > 0, "ventes", "zero_verifie"))
+    values = ["net_revenue", "gross_profit", "order_count", "active_customers", "growth_pct"]
+    out[values] = out[values].astype(float)
+    out.loc[~covered, values] = np.nan
     return out
 
 
@@ -227,8 +242,10 @@ def pivot_city_category(df: pd.DataFrame) -> pd.DataFrame:
                           margins=True, margins_name="Total").round(2)
 
 
-def low_margin_products(df: pd.DataFrame, max_margin_pct: float = 10.0) -> pd.DataFrame:
+def low_margin_products(df: pd.DataFrame, max_margin_pct: float | None = None) -> pd.DataFrame:
     """Produits vendus en volume mais avec une marge faible ou négative."""
+    if max_margin_pct is None:
+        max_margin_pct = config.quality.low_margin_pct
     products = breakdown(df, ["category", "product_name"])
     median_units = products["units_sold"].median()
     flagged = products[(products["gross_margin_pct"] < max_margin_pct)

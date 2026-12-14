@@ -52,6 +52,7 @@ class ApiConfig:
 @dataclass(frozen=True)
 class QualityConfig:
     max_rejection_rate:     float = 0.05
+    low_margin_pct:         float = 10.0
     max_duplicate_rate:     float = 0.02
     required_sales_cols:    tuple = (
         "line_id", "order_id", "order_date", "product_id",

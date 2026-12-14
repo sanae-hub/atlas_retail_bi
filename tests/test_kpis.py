@@ -187,3 +187,11 @@ def test_periode_libre_garde_la_meme_duree():
     f = Filters(start=pd.Timestamp("2025-02-10"), end=pd.Timestamp("2025-02-19"))
     p = previous_period(f)
     assert (p.start, p.end) == (pd.Timestamp("2025-01-31"), pd.Timestamp("2025-02-09"))
+
+
+def test_mois_manquant_different_d_un_zero_verifie():
+    f = Filters(start=pd.Timestamp("2024-12-01"), end=pd.Timestamp("2025-03-31"))
+    s = monthly_series(sales(), f)
+    assert list(s["data_status"]) == ["manquant", "ventes", "ventes", "zero_verifie"]
+    assert pd.isna(s["net_revenue"].iloc[0])      # hors données : inconnu, pas 0
+    assert s["net_revenue"].iloc[3] == 0          # mars : zéro vérifié
