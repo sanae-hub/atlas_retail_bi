@@ -91,6 +91,15 @@ def apply_filters(df: pd.DataFrame, f: Filters) -> pd.DataFrame:
 # --------------------------------------------------------------------------
 # KPI
 # --------------------------------------------------------------------------
+def period_filters(year: int, month: int | None = None,
+                   base: Filters = Filters()) -> Filters:
+    """Filtre par année, ou par mois d'une année. Garde les autres filtres."""
+    start = pd.Timestamp(year=year, month=month or 1, day=1)
+    end = start + (pd.offsets.MonthEnd(0) if month else pd.offsets.YearEnd(0))
+    end = min(end, pd.Timestamp(config.datagen.date_end))
+    return replace(base, start=start, end=end)
+
+
 def safe_pct(num: float, den: float) -> float | None:
     """100 x num / den, ou None (N/A) si le dénominateur est nul."""
     return None if den == 0 else round(100 * num / den, 2)
@@ -248,6 +257,12 @@ def previous_period(f: Filters) -> Filters:
     """
     start = pd.Timestamp(f.start) if f.start is not None else pd.Timestamp(config.datagen.date_start)
     end = pd.Timestamp(f.end) if f.end is not None else pd.Timestamp(config.datagen.date_end)
+    data_end = pd.Timestamp(config.datagen.date_end)
+    if start.is_month_start and end == start + pd.offsets.MonthEnd(0):
+        previous_start = start - pd.DateOffset(months=1)
+        return replace(f, start=previous_start, end=start - pd.Timedelta(days=1))
+    if start.month == 1 and start.day == 1 and end == min(start + pd.offsets.YearEnd(0), data_end):
+        return replace(f, start=start - pd.DateOffset(years=1), end=end - pd.DateOffset(years=1))
     length = end - start
     prev_end = start - pd.Timedelta(days=1)
     return replace(f, start=prev_end - length, end=prev_end)

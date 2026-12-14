@@ -79,12 +79,11 @@ def test_pivot_totaux():
     assert p.loc["Agadir", "Electronics"] == 300.0
 
 
-def test_periode_precedente_meme_duree():
+def test_periode_precedente_d_un_mois():
     f = Filters(start=pd.Timestamp("2025-02-01"), end=pd.Timestamp("2025-02-28"))
     p = previous_period(f)
-    assert p.start == pd.Timestamp("2025-01-04")
+    assert p.start == pd.Timestamp("2025-01-01")
     assert p.end == pd.Timestamp("2025-01-31")
-    assert (p.end - p.start) == (f.end - f.start)
 
 
 def test_comparaison_avec_periode_precedente():
@@ -167,3 +166,24 @@ def test_faible_marge():
     df = sales().assign(product_name=["A", "B", "C", "D"],
                         gross_profit=[50.0, 30.0, 25.0, -10.0])
     assert list(low_margin_products(df)["product_name"]) == ["D"]
+
+
+def test_filtre_par_mois_et_par_annee():
+    from retail_bi.kpis import period_filters
+    month = period_filters(2025, 2)
+    assert (month.start, month.end) == (pd.Timestamp("2025-02-01"), pd.Timestamp("2025-02-28"))
+    assert compute_kpis(apply_filters(sales(), month)).net_revenue == 400.0
+    year = period_filters(2025)
+    assert compute_kpis(apply_filters(sales(), year)).net_revenue == 650.0
+
+
+def test_annee_comparee_a_la_meme_periode_de_l_annee_precedente():
+    from retail_bi.kpis import period_filters
+    p = previous_period(period_filters(2026))       # données jusqu'au 30 novembre 2026
+    assert (p.start, p.end) == (pd.Timestamp("2025-01-01"), pd.Timestamp("2025-11-30"))
+
+
+def test_periode_libre_garde_la_meme_duree():
+    f = Filters(start=pd.Timestamp("2025-02-10"), end=pd.Timestamp("2025-02-19"))
+    p = previous_period(f)
+    assert (p.start, p.end) == (pd.Timestamp("2025-01-31"), pd.Timestamp("2025-02-09"))
