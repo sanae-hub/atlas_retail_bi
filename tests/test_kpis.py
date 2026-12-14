@@ -9,6 +9,9 @@ from retail_bi.kpis import (Filters, apply_filters, compare_with_previous,
                             pivot_city_category, previous_period)
 
 
+from retail_bi.kpis import breakdown, low_margin_products, rollup, top_n
+
+
 def sales() -> pd.DataFrame:
     """3 commandes, 4 lignes. C1 a 2 commandes (réachat), C2 une seule."""
     return pd.DataFrame({
@@ -101,13 +104,66 @@ def test_comparaison_sans_historique_donne_na():
     assert not c.previous_is_complete         # décembre 2024 hors des données
 
 
-@pytest.mark.skipif(
-    not config.paths.warehouse_db.exists()
-    or not (config.paths.processed / "sales.parquet").exists(),
-    reason="entrepôt ou processed pas encore construits"
-)
+@pytest.mark.skipif(not config.paths.warehouse_db.exists(),
+                    reason="entrepôt pas encore construit")
 def test_commandes_annulees_absentes_des_kpi():
-    processed = pd.read_parquet(config.paths.processed / "sales.parquet")
-    completed_orders = processed["order_id"].nunique()
-    df = load_sales()
-    assert compute_kpis(df).order_count == completed_orders
+    raw = pd.read_csv(config.paths.source / "dirty" / "sales.csv")
+    status = raw["status"].astype(str).str.strip().str.lower()
+    cancelled = set(raw.loc[status == "cancelled", "order_id"].astype(str).str.strip().str.upper())
+    assert cancelled
+    assert cancelled.isdisjoint(load_sales()["order_id"].str.upper())
+
+
+def test_filtre_sans_majuscules():
+    f = Filters(store_cities=("agadir",), categories=("ELECTRONICS",))
+    assert compute_kpis(apply_filters(sales(), f)).net_revenue == 300.0
+
+
+def test_filtre_segment_et_dates():
+    f = Filters(start=pd.Timestamp("2025-02-01"), end=pd.Timestamp("2025-02-28"),
+                segments=("Corporate",))
+    k = compute_kpis(apply_filters(sales(), f))
+    assert k.net_revenue == 300.0
+    assert k.order_count == 1
+
+
+def test_filtre_plusieurs_valeurs():
+    f = Filters(store_cities=("Agadir", "Rabat"), categories=("Clothing",))
+    assert compute_kpis(apply_filters(sales(), f)).net_revenue == 50.0
+
+
+def test_indicateurs_par_mois():
+    f = Filters(start=pd.Timestamp("2025-01-01"), end=pd.Timestamp("2025-03-31"))
+    s = monthly_series(sales(), f)
+    assert list(s["avg_order_value"].iloc[:2]) == [250.0, 200.0]
+    assert list(s["active_customers"]) == [1, 2, 0]
+    assert pd.isna(s["avg_order_value"].iloc[2])
+
+
+def test_croissance_mois_precedent_hors_filtre():
+    f = Filters(start=pd.Timestamp("2025-02-01"), end=pd.Timestamp("2025-02-28"))
+    assert list(monthly_series(sales(), f)["growth_pct"]) == [60.0]
+
+
+def test_rollup():
+    df = sales().assign(year=2025, quarter=1, month=[1, 1, 2, 2])
+    assert list(rollup(df, "month")["net_revenue"]) == [250.0, 400.0]
+    assert list(rollup(df, "year")["net_revenue"]) == [650.0]
+
+
+def test_drill_down():
+    b = breakdown(sales(), ["category"]).set_index("category")
+    assert b["net_revenue"].sum() == 650.0
+    assert b.loc["Electronics", "active_customers"] == 2
+    assert b.loc["Electronics", "repeat_purchase_rate_pct"] == 50.0
+
+
+def test_top_clients_de_meme_nom():
+    t = top_n(sales().assign(customer_name="X"), "customer_name")
+    assert list(t["net_revenue"]) == [350.0, 300.0]
+
+
+def test_faible_marge():
+    df = sales().assign(product_name=["A", "B", "C", "D"],
+                        gross_profit=[50.0, 30.0, 25.0, -10.0])
+    assert list(low_margin_products(df)["product_name"]) == ["D"]

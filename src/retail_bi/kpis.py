@@ -80,12 +80,11 @@ def apply_filters(df: pd.DataFrame, f: Filters) -> pd.DataFrame:
         mask &= df["date"] >= pd.Timestamp(f.start)
     if f.end is not None:
         mask &= df["date"] <= pd.Timestamp(f.end)
-    if f.store_cities:
-        mask &= df["store_city"].isin(f.store_cities)
-    if f.categories:
-        mask &= df["category"].isin(f.categories)
-    if f.segments:
-        mask &= df["segment"].isin(f.segments)
+    for column, wanted in (("store_city", f.store_cities),
+                           ("category", f.categories),
+                           ("segment", f.segments)):
+        if wanted:
+            mask &= df[column].str.casefold().isin([w.casefold() for w in wanted])
     return df[mask]
 
 
@@ -95,6 +94,18 @@ def apply_filters(df: pd.DataFrame, f: Filters) -> pd.DataFrame:
 def safe_pct(num: float, den: float) -> float | None:
     """100 x num / den, ou None (N/A) si le dénominateur est nul."""
     return None if den == 0 else round(100 * num / den, 2)
+
+
+def customer_stats(df: pd.DataFrame, by: list[str]) -> pd.DataFrame:
+    """Clients actifs et taux de réachat (%) pour chaque groupe."""
+    orders = df.groupby(by + ["customer_id"], as_index=False)["order_id"].nunique()
+    orders["repeat"] = orders["order_id"] >= 2
+    out = (orders.groupby(by, as_index=False)
+                 .agg(active_customers=("customer_id", "size"),
+                      repeat_purchase_rate_pct=("repeat", "mean")))
+    out["repeat_purchase_rate_pct"] = (
+        100 * out["repeat_purchase_rate_pct"].astype(float)).round(2)
+    return out
 
 
 def compute_kpis(df: pd.DataFrame) -> KpiSummary:
@@ -122,11 +133,10 @@ def compute_kpis(df: pd.DataFrame) -> KpiSummary:
 # Séries temporelles
 # --------------------------------------------------------------------------
 def monthly_series(df: pd.DataFrame, f: Filters = Filters()) -> pd.DataFrame:
-    """Série mensuelle continue : revenu, marge, croissance vs mois précédent.
+    """Série mensuelle continue. Passer les ventes NON filtrées par date.
 
-    - Un mois de la période couverte par l'entrepôt sans vente vaut 0 (zéro vérifié).
-    - is_partial = True si le filtre de dates ne couvre pas le mois entier.
-    - growth_pct = NaN (N/A) si le mois précédent est absent ou à 0.
+    Mois sans vente = 0 (vérifié). NaN = N/A. is_partial = mois incomplet.
+    La croissance compare au mois calendaire précédent, même hors filtre de dates.
     """
     data_start = pd.Timestamp(config.datagen.date_start)
     data_end = pd.Timestamp(config.datagen.date_end)
@@ -134,21 +144,31 @@ def monthly_series(df: pd.DataFrame, f: Filters = Filters()) -> pd.DataFrame:
     end = min(pd.Timestamp(f.end), data_end) if f.end is not None else data_end
     months = pd.period_range(start, end, freq="M")
     if len(months) == 0:
-        return pd.DataFrame(columns=["month", "net_revenue", "gross_profit",
-                                     "order_count", "growth_pct", "is_partial"])
+        return pd.DataFrame(columns=["month", "net_revenue", "gross_profit", "order_count",
+                                     "avg_order_value", "active_customers",
+                                     "repeat_purchase_rate_pct", "growth_pct", "is_partial"])
 
-    grouped = (df.assign(month=df["date"].dt.to_period("M"))
-                 .groupby("month")
-                 .agg(net_revenue=("net_revenue", "sum"),
-                      gross_profit=("gross_profit", "sum"),
-                      order_count=("order_id", "nunique")))
+    selected = apply_filters(df, f)
+    selected = selected.assign(month=selected["date"].dt.to_period("M"))
+    grouped = (selected.groupby("month")
+                       .agg(net_revenue=("net_revenue", "sum"),
+                            gross_profit=("gross_profit", "sum"),
+                            order_count=("order_id", "nunique")))
     out = grouped.reindex(months, fill_value=0).rename_axis("month").reset_index()
     out[["net_revenue", "gross_profit"]] = out[["net_revenue", "gross_profit"]].round(2)
+    out["avg_order_value"] = (out["net_revenue"]
+                              / out["order_count"].replace(0, np.nan)).round(2)
 
-    prev = out["net_revenue"].shift(1).replace(0, np.nan)
+    customers = customer_stats(selected, ["month"]).set_index("month").reindex(months)
+    out["active_customers"] = customers["active_customers"].fillna(0).astype(int).to_numpy()
+    out["repeat_purchase_rate_pct"] = customers["repeat_purchase_rate_pct"].to_numpy()
+
+    base = apply_filters(df, replace(f, start=None, end=None))
+    revenue = base.groupby(base["date"].dt.to_period("M"))["net_revenue"].sum()
+    prev = revenue.reindex(months - 1, fill_value=0).round(2).replace(0, np.nan).to_numpy()
     out["growth_pct"] = (100 * (out["net_revenue"] - prev) / prev).round(2)
-    out["is_partial"] = (out["month"].dt.start_time < start) | \
-                        (out["month"].dt.end_time.dt.normalize() > end)
+    out["is_partial"] = (out["month"].dt.start_time < start) | (
+        out["month"].dt.end_time.dt.normalize() > end)
     return out
 
 
@@ -180,13 +200,15 @@ def breakdown(df: pd.DataFrame, by: list[str]) -> pd.DataFrame:
     out["gross_margin_pct"] = np.where(
         out["net_revenue"] == 0, np.nan,
         100 * out["gross_profit"] / out["net_revenue"].replace(0, np.nan))
+    out = out.merge(customer_stats(df, by), on=by, how="left")
     return out.round(2).sort_values("net_revenue", ascending=False, ignore_index=True)
 
 
 def top_n(df: pd.DataFrame, by: str = "product_name",
           metric: str = "net_revenue", n: int = 10) -> pd.DataFrame:
     """Classement des produits / magasins / clients par revenu ou marge."""
-    return breakdown(df, [by]).nlargest(n, metric).reset_index(drop=True)
+    keys = ["customer_id", "customer_name"] if by == "customer_name" else [by]
+    return breakdown(df, keys).nlargest(n, metric).reset_index(drop=True)
 
 
 def pivot_city_category(df: pd.DataFrame) -> pd.DataFrame:
