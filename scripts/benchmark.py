@@ -179,7 +179,7 @@ def main() -> None:
     print("\nConclusion :")
     for r in results:
         if r["speedup"]:
-            print(f"  À {r['n']:,} lignes → vectorized est {r['speedup']}x plus rapide que loop")
+            print(f"  n={r['n']:,} lignes : vectorized est {r['speedup']}x plus rapide que loop")
 
 
 if __name__ == "__main__":
