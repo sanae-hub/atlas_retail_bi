@@ -12,7 +12,7 @@ sys.path.append(str(Path(__file__).resolve().parent))
 from data import DB_PATH, get_sales
 
 ROOT = Path(__file__).resolve().parent.parent
-QUALITY_DIR = ROOT / "data" / "processed" / "quality"
+QUALITY_DIR = ROOT / "data" / "quality"
 
 st.set_page_config(page_title="Atlas Retail BI", layout="wide")
 st.title("Atlas Retail : tableau de bord")
@@ -89,10 +89,16 @@ if cats:
 if segs:
     base = base[base["segment"].isin(segs)]
 
-if len(date_range) == 2:
-    start, end = pd.Timestamp(date_range[0]), pd.Timestamp(date_range[1])
+if isinstance(date_range, (list, tuple)):
+    if len(date_range) == 2:
+        start, end = pd.Timestamp(date_range[0]), pd.Timestamp(date_range[1])
+    elif len(date_range) == 1:
+        start, end = pd.Timestamp(date_range[0]), pd.Timestamp(date_range[0])
+    else:
+        start, end = pd.Timestamp(min_d), pd.Timestamp(max_d)
 else:
-    start, end = pd.Timestamp(min_d), pd.Timestamp(max_d)
+    # Streamlit kayrj3 date wahda machi tuple
+    start, end = pd.Timestamp(date_range), pd.Timestamp(date_range)
 
 # filtered = LE dataframe utilisé partout (cartes, graphiques, export)
 filtered = base[(base["date"] >= start) & (base["date"] <= end)]
