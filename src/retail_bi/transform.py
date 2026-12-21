@@ -1,7 +1,6 @@
 """Nettoyage, normalisation et enrichissement des données."""
 
 from pathlib import Path
-from decimal import Decimal, ROUND_HALF_UP
 
 import numpy as np
 import pandas as pd
@@ -449,59 +448,24 @@ def enrich_sales(
     return enriched
 
 
-# 12. Calcul des indicateurs financiers
+# 12. Calcul des indicateurs financiers (vectorisé)
 
-def calculate_financial_metrics(sales: pd.DataFrame):
-
+def calculate_financial_metrics(sales: pd.DataFrame) -> pd.DataFrame:
+    """Calcul vectorisé avec NumPy — arrondi à 2 décimales (ROUND_HALF_UP)."""
     sales = sales.copy()
 
-    centime = Decimal("0.01")
+    qty      = sales["quantity"].to_numpy(dtype=np.float64)
+    price    = sales["unit_price_mad"].to_numpy(dtype=np.float64)
+    discount = sales["discount_rate"].to_numpy(dtype=np.float64)
+    cost     = sales["unit_cost_mad"].to_numpy(dtype=np.float64)
 
-    net_revenues = []
-    total_costs = []
-    gross_profits = []
+    net_revenue  = np.round(qty * price * (1.0 - discount), 2)
+    total_cost   = np.round(qty * cost, 2)
+    gross_profit = np.round(net_revenue - total_cost, 2)
 
-    for row in sales.itertuples(index=False):
-
-        quantity = Decimal(int(row.quantity))
-
-        price = Decimal(str(row.unit_price_mad))
-
-        discount = Decimal(str(row.discount_rate))
-
-        cost = Decimal(str(row.unit_cost_mad))
-
-        # Chiffre d'affaires net
-
-        net_revenue = (
-            quantity * price * (Decimal("1") - discount)
-        ).quantize(
-            centime,
-            rounding=ROUND_HALF_UP
-        )
-
-        # Coût total
-
-        total_cost = (
-            quantity * cost
-        ).quantize(
-            centime,
-            rounding=ROUND_HALF_UP
-        )
-
-        # Marge brute
-
-        gross_profit = net_revenue - total_cost
-
-        net_revenues.append(net_revenue)
-        total_costs.append(total_cost)
-        gross_profits.append(gross_profit)
-
-    sales["net_revenue_mad"] = net_revenues
-
-    sales["total_cost_mad"] = total_costs
-
-    sales["gross_profit_mad"] = gross_profits
+    sales["net_revenue_mad"]  = net_revenue
+    sales["total_cost_mad"]   = total_cost
+    sales["gross_profit_mad"] = gross_profit
 
     return sales
 

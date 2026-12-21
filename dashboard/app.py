@@ -12,7 +12,7 @@ sys.path.append(str(Path(__file__).resolve().parent))
 from data import DB_PATH, get_sales
 
 ROOT = Path(__file__).resolve().parent.parent
-QUALITY_DIR = ROOT / "data" / "processed" / "quality"
+QUALITY_DIR = ROOT / "data" / "quality"
 
 st.set_page_config(page_title="Atlas Retail BI", layout="wide")
 st.title("Atlas Retail : tableau de bord")
@@ -80,19 +80,37 @@ cats = st.sidebar.multiselect("Catégorie", sorted(df["category"].unique()), key
 segs = st.sidebar.multiselect("Segment client", sorted(df["segment"].unique()), key="f_segs")
 st.sidebar.button("Réinitialiser les filtres", on_click=reset_filters)
 
-# base = tous les filtres SAUF la date (sert aussi à la période précédente)
-base = df
+# base_no_cat = filtres ville/segment SANS catégorie
+# (utilisé pour les graphiques qui comparent les catégories entre elles)
+base_no_cat = df
 if cities:
-    base = base[base["store_city"].isin(cities)]
+    base_no_cat = base_no_cat[base_no_cat["store_city"].isin(cities)]
+if segs:
+    base_no_cat = base_no_cat[base_no_cat["segment"].isin(segs)]
+
+# base_no_city = filtres catégorie/segment SANS ville
+# (utilisé pour les graphiques qui comparent les villes entre elles)
+base_no_city = df
+if cats:
+    base_no_city = base_no_city[base_no_city["category"].isin(cats)]
+if segs:
+    base_no_city = base_no_city[base_no_city["segment"].isin(segs)]
+
+# base = tous les filtres SAUF la date (sert aussi à la période précédente)
+base = base_no_cat.copy()
 if cats:
     base = base[base["category"].isin(cats)]
-if segs:
-    base = base[base["segment"].isin(segs)]
 
-if len(date_range) == 2:
-    start, end = pd.Timestamp(date_range[0]), pd.Timestamp(date_range[1])
+if isinstance(date_range, (list, tuple)):
+    if len(date_range) == 2:
+        start, end = pd.Timestamp(date_range[0]), pd.Timestamp(date_range[1])
+    elif len(date_range) == 1:
+        start, end = pd.Timestamp(date_range[0]), pd.Timestamp(date_range[0])
+    else:
+        start, end = pd.Timestamp(min_d), pd.Timestamp(max_d)
 else:
-    start, end = pd.Timestamp(min_d), pd.Timestamp(max_d)
+    # Streamlit kayrj3 date wahda machi tuple
+    start, end = pd.Timestamp(date_range), pd.Timestamp(date_range)
 
 # filtered = LE dataframe utilisé partout (cartes, graphiques, export)
 filtered = base[(base["date"] >= start) & (base["date"] <= end)]
@@ -194,16 +212,26 @@ with tab1:
 with tab2:
     st.subheader("Performance des produits")
 
-    by_cat = filtered.groupby("category")[["net_revenue_mad", "gross_profit_mad"]].sum().reset_index()
+    # filtered_no_cat = date + ville + segment, sans filtre catégorie
+    # → permet de comparer toutes les catégories même si une est sélectionnée
+    filtered_no_cat = base_no_cat[(base_no_cat["date"] >= start) & (base_no_cat["date"] <= end)]
+
+    by_cat = filtered_no_cat.groupby("category")[["net_revenue_mad", "gross_profit_mad"]].sum().reset_index()
+    # Marquer la catégorie sélectionnée si filtre actif
+    if cats:
+        by_cat["selected"] = by_cat["category"].isin(cats)
+        by_cat = by_cat.sort_values("net_revenue_mad", ascending=False)
     fig = px.bar(
         by_cat.melt(id_vars="category", var_name="Indicateur", value_name="MAD"),
         x="category", y="MAD", color="Indicateur", barmode="group",
-        title="Revenu et profit par catégorie",
+        title="Revenu et profit par catégorie" + (f" (filtre actif : {', '.join(cats)})" if cats else ""),
         labels={"category": "Catégorie"},
         color_discrete_map={"net_revenue_mad": COLORS["revenue"], "gross_profit_mad": COLORS["profit"]},
     )
     fig.for_each_trace(lambda t: t.update(name=LABELS.get(t.name, t.name)))
     st.plotly_chart(fig, use_container_width=True)
+    if cats:
+        st.caption(f"Toutes les catégories sont affichées. Filtre actif : {', '.join(cats)} (appliqué aux autres graphiques).")
 
     by_prod = (
         filtered.groupby(["product_id", "product_name", "category"])
@@ -258,24 +286,32 @@ with tab2:
 with tab3:
     st.subheader("Performance des magasins")
 
-    by_city = filtered.groupby("store_city")[["net_revenue_mad", "gross_profit_mad"]].sum().reset_index()
+    # filtered_no_city = date + catégorie + segment, sans filtre ville
+    # → permet de comparer toutes les villes même si une est sélectionnée
+    filtered_no_city = base_no_city[(base_no_city["date"] >= start) & (base_no_city["date"] <= end)]
+
+    by_city = filtered_no_city.groupby("store_city")[["net_revenue_mad", "gross_profit_mad"]].sum().reset_index()
     by_city["margin_pct"] = (100 * by_city["gross_profit_mad"] / by_city["net_revenue_mad"]).where(
         by_city["net_revenue_mad"] > 0)
 
     left, right = st.columns(2)
     with left:
         fig = px.bar(by_city.sort_values("net_revenue_mad", ascending=False),
-                     x="store_city", y="net_revenue_mad", title="Revenu par ville du magasin",
+                     x="store_city", y="net_revenue_mad",
+                     title="Revenu par ville du magasin" + (f" (filtre actif : {', '.join(cities)})" if cities else ""),
                      labels=LABELS, color_discrete_sequence=[COLORS["revenue"]])
         st.plotly_chart(fig, use_container_width=True)
     with right:
         fig = px.bar(by_city.sort_values("margin_pct", ascending=False),
-                     x="store_city", y="margin_pct", title="Marge brute (%) par ville",
+                     x="store_city", y="margin_pct",
+                     title="Marge brute (%) par ville" + (f" (filtre actif : {', '.join(cities)})" if cities else ""),
                      labels=LABELS, color_discrete_sequence=[COLORS["profit"]])
         st.plotly_chart(fig, use_container_width=True)
+    if cities:
+        st.caption(f"Toutes les villes sont affichées. Filtre actif : {', '.join(cities)} (appliqué aux autres graphiques).")
 
     by_store = (
-        filtered.groupby(["region", "store_name", "store_city"])[["net_revenue_mad", "gross_profit_mad"]]
+        filtered_no_city.groupby(["region", "store_name", "store_city"])[["net_revenue_mad", "gross_profit_mad"]]
         .sum().reset_index()
     )
     by_store["margin_pct"] = (100 * by_store["gross_profit_mad"] / by_store["net_revenue_mad"]).where(

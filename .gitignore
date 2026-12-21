@@ -34,6 +34,9 @@ logs/
 # Rapports générés
 reports/
 
+# Slide de présentation (généré)
+docs/star_schema_slide.md
+
 # Secrets et configuration locale
 .env
 *.env
