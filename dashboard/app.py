@@ -149,60 +149,36 @@ def reset_filters() -> None:
 
 st.sidebar.header("Filtres")
 min_d, max_d = df["date"].min().date(), df["date"].max().date()
-years = sorted(df["year"].unique())
-
-period_mode = st.sidebar.radio(
-    "Mode de période",
-    ["Plage libre", "Par année", "Par mois"],
-    horizontal=True,
-    key="f_mode",
+date_range = st.sidebar.date_input(
+    "Période", (min_d, max_d), min_value=min_d, max_value=max_d, key="f_dates"
 )
-
-cities = st.sidebar.multiselect(
-    "Ville du magasin", sorted(df["store_city"].unique()), key="f_cities"
-)
-cats = st.sidebar.multiselect(
-    "Catégorie", sorted(df["category"].unique()), key="f_cats"
-)
-segs = st.sidebar.multiselect(
-    "Segment client", sorted(df["segment"].unique()), key="f_segs"
-)
-
-base_filters = Filters(
-    store_cities=tuple(cities) if cities else None,
-    categories=tuple(cats) if cats else None,
-    segments=tuple(segs) if segs else None,
-)
-
-if period_mode == "Plage libre":
-    date_range = st.sidebar.date_input(
-        "Période", (min_d, max_d), min_value=min_d, max_value=max_d, key="f_dates"
-    )
-    if len(date_range) == 2:
-        start, end = pd.Timestamp(date_range[0]), pd.Timestamp(date_range[1])
-    else:
-        start, end = pd.Timestamp(min_d), pd.Timestamp(max_d)
-    f = Filters(
-        start=start,
-        end=end,
-        store_cities=base_filters.store_cities,
-        categories=base_filters.categories,
-        segments=base_filters.segments,
-    )
-elif period_mode == "Par année":
-    sel_year = st.sidebar.selectbox("Année", years, index=len(years) - 1, key="f_year")
-    f = period_filters(int(sel_year), None, base=base_filters)
-else:
-    sel_year = st.sidebar.selectbox("Année", years, index=len(years) - 1, key="f_year")
-    avail_months = sorted(df.loc[df["year"] == sel_year, "month"].unique())
-    sel_month = st.sidebar.selectbox(
-        "Mois", avail_months, index=len(avail_months) - 1, key="f_month"
-    )
-    f = period_filters(int(sel_year), int(sel_month), base=base_filters)
-
+cities = st.sidebar.multiselect("Ville du magasin", sorted(df["store_city"].unique()), key="f_cities")
+cats = st.sidebar.multiselect("Catégorie", sorted(df["category"].unique()), key="f_cats")
+segs = st.sidebar.multiselect("Segment client", sorted(df["segment"].unique()), key="f_segs")
 st.sidebar.button("Réinitialiser les filtres", on_click=reset_filters)
 
-filtered = apply_filters(df, f)
+# base = tous les filtres SAUF la date (sert aussi à la période précédente)
+base = df
+if cities:
+    base = base[base["store_city"].isin(cities)]
+if cats:
+    base = base[base["category"].isin(cats)]
+if segs:
+    base = base[base["segment"].isin(segs)]
+
+if len(date_range) == 2:
+    start, end = pd.Timestamp(date_range[0]), pd.Timestamp(date_range[1])
+else:
+    start, end = pd.Timestamp(min_d), pd.Timestamp(max_d)
+
+# filtered = LE dataframe utilisé partout (cartes, graphiques, export)
+filtered = base[(base["date"] >= start) & (base["date"] <= end)]
+
+# période précédente : même durée, juste avant la période choisie
+span = end - start
+prev_end = start - pd.Timedelta(days=1)
+prev_start = prev_end - span
+previous = base[(base["date"] >= prev_start) & (base["date"] <= prev_end)]
 
 st.caption(
     f"Période sélectionnée : {f.start:%d/%m/%Y} → {f.end:%d/%m/%Y} · "
@@ -384,24 +360,16 @@ with tab1:
 with tab2:
     st.subheader("Performance des produits")
 
-    by_cat = breakdown(filtered, ["category"])
-    fig_cat = px.bar(
-        by_cat.melt(
-            id_vars="category",
-            value_vars=["net_revenue", "gross_profit"],
-            var_name="Indicateur",
-            value_name="MAD",
-        ),
-        x="category",
-        y="MAD",
-        color="Indicateur",
-        barmode="group",
+    by_cat = filtered.groupby("category")[["net_revenue_mad", "gross_profit_mad"]].sum().reset_index()
+    fig = px.bar(
+        by_cat.melt(id_vars="category", var_name="Indicateur", value_name="MAD"),
+        x="category", y="MAD", color="Indicateur", barmode="group",
         title="Revenu et profit par catégorie",
         labels={"category": "Catégorie"},
         color_discrete_map={"net_revenue": COLORS["revenue"], "gross_profit": COLORS["profit"]},
     )
-    fig_cat.for_each_trace(lambda t: t.update(name=LABELS.get(t.name, t.name)))
-    st.plotly_chart(fig_cat, use_container_width=True)
+    fig.for_each_trace(lambda t: t.update(name=LABELS.get(t.name, t.name)))
+    st.plotly_chart(fig, use_container_width=True)
 
     with st.expander("Détail KPI par catégorie (marge, commandes, clients, réachat)"):
         st.dataframe(by_cat.rename(columns=LABELS), hide_index=True, use_container_width=True)
@@ -485,47 +453,32 @@ with tab2:
 with tab3:
     st.subheader("Performance des magasins")
 
-    by_city = breakdown(filtered, ["store_city"])
+    by_city = filtered.groupby("store_city")[["net_revenue_mad", "gross_profit_mad"]].sum().reset_index()
+    by_city["margin_pct"] = (100 * by_city["gross_profit_mad"] / by_city["net_revenue_mad"]).where(
+        by_city["net_revenue_mad"] > 0)
+
     left, right = st.columns(2)
     with left:
-        fig_city_rev = px.bar(
-            by_city.sort_values("net_revenue", ascending=False),
-            x="store_city",
-            y="net_revenue",
-            title="Revenu par ville du magasin",
-            labels=LABELS,
-            color_discrete_sequence=[COLORS["revenue"]],
-        )
-        st.plotly_chart(fig_city_rev, use_container_width=True)
+        fig = px.bar(by_city.sort_values("net_revenue_mad", ascending=False),
+                     x="store_city", y="net_revenue_mad", title="Revenu par ville du magasin",
+                     labels=LABELS, color_discrete_sequence=[COLORS["revenue"]])
+        st.plotly_chart(fig, use_container_width=True)
     with right:
-        fig_city_mar = px.bar(
-            by_city.sort_values("gross_margin_pct", ascending=False),
-            x="store_city",
-            y="gross_margin_pct",
-            title="Marge brute (%) par ville",
-            labels=LABELS,
-            color_discrete_sequence=[COLORS["profit"]],
-        )
-        st.plotly_chart(fig_city_mar, use_container_width=True)
+        fig = px.bar(by_city.sort_values("margin_pct", ascending=False),
+                     x="store_city", y="margin_pct", title="Marge brute (%) par ville",
+                     labels=LABELS, color_discrete_sequence=[COLORS["profit"]])
+        st.plotly_chart(fig, use_container_width=True)
 
-    st.markdown("**Drill-down OLAP : région → magasins**")
-    by_region = breakdown(filtered, ["region"])
-    st.dataframe(by_region.rename(columns=LABELS), hide_index=True, use_container_width=True)
-
-    by_store = breakdown(filtered, ["region", "store_name"])
-    reg_options = ["Toutes"] + sorted(by_region["region"].unique())
-    sel_reg = st.selectbox("Filtrer les magasins par région", reg_options, key="drill_region")
-    store_view = by_store if sel_reg == "Toutes" else by_store[by_store["region"] == sel_reg]
-
-    fig_store = px.bar(
-        store_view.sort_values("net_revenue", ascending=False),
-        x="store_name",
-        y="net_revenue",
-        color="region",
-        title="Comparaison des magasins par région",
-        labels=LABELS,
+    by_store = (
+        filtered.groupby(["region", "store_name", "store_city"])[["net_revenue_mad", "gross_profit_mad"]]
+        .sum().reset_index()
     )
-    st.plotly_chart(fig_store, use_container_width=True)
+    by_store["margin_pct"] = (100 * by_store["gross_profit_mad"] / by_store["net_revenue_mad"]).where(
+        by_store["net_revenue_mad"] > 0)
+    fig = px.bar(by_store.sort_values("net_revenue_mad", ascending=False),
+                 x="store_name", y="net_revenue_mad", color="region",
+                 title="Comparaison des magasins (couleur = région)", labels=LABELS)
+    st.plotly_chart(fig, use_container_width=True)
 
     with st.expander("Détail KPI par magasin"):
         st.dataframe(store_view.rename(columns=LABELS), hide_index=True, use_container_width=True)
