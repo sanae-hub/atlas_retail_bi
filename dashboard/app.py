@@ -34,8 +34,36 @@ QUALITY_DIR = ROOT / "data" / "processed" / "quality"
 
 st.set_page_config(page_title="Atlas Retail BI", layout="wide")
 st.title("Atlas Retail : tableau de bord")
+st.markdown("""
+<style>
+[data-testid="stMetric"] {
+    background: #dbeafe;
+    border-left: 6px solid #1d4ed8;
+    border-radius: 12px;
+    padding: 16px 20px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+}
+[data-testid="stColumn"]:nth-of-type(2) [data-testid="stMetric"] {
+    background: #fef3c7;
+    border-left-color: #d97706;
+}
+[data-testid="stColumn"]:nth-of-type(3) [data-testid="stMetric"] {
+    background: #dcfce7;
+    border-left-color: #047857;
+}
+[data-testid="stMetricLabel"] p {
+    color: #334155;
+    font-size: 14px;
+}
+[data-testid="stMetricValue"] {
+    color: #0f172a;
+    font-size: 28px;
+    font-weight: 700;
+}
+</style>
+""", unsafe_allow_html=True)
 
-COLORS = {"revenue": "#1f77b4", "profit": "#2ca02c", "cogs": "#d62728"}
+COLORS = {"revenue": "#1d4ed8", "profit": "#047857", "cogs": "#d97706"}
 LABELS = {
     "net_revenue": "Revenu net (MAD)",
     "cogs": "Coût des ventes / COGS (MAD)",
