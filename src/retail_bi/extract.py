@@ -1,6 +1,7 @@
 """Extraction des 4 sources et sauvegarde brute en Parquet."""
 import json
 import logging
+import shutil
 import sqlite3
 import time
 import uuid
@@ -129,27 +130,44 @@ class ExtractResult:
 def run_extraction(extractors: list[Extractor], raw_dir: Path) -> list[ExtractResult]:
     run_id = uuid.uuid4().hex[:8]
     now = datetime.now(timezone.utc)
-    folder = raw_dir / f"{now:%Y%m%dT%H%M%S}_{run_id}"
-    folder.mkdir(parents=True, exist_ok=False)  # jamais d'écrasement
-    results = []
-    for extractor in extractors:
-        df = extractor.extract()
-        df.to_parquet(folder / f"{extractor.name}.parquet", index=False)
-        results.append(ExtractResult(extractor.name, now.isoformat(), len(df), run_id))
-        log.info("%s : %d lignes", extractor.name, len(df))
-    (folder / "metadata.json").write_text(json.dumps([asdict(r) for r in results], indent=2))
+    name = f"{now:%Y%m%dT%H%M%S}_{run_id}"
+    tmp, final = raw_dir / f".tmp_{name}", raw_dir / name
+    tmp.mkdir(parents=True, exist_ok=False)  # jamais d'écrasement
+    try:
+        results = []
+        for extractor in extractors:
+            df = extractor.extract()
+            df.to_parquet(tmp / f"{extractor.name}.parquet", index=False)
+            results.append(ExtractResult(extractor.name, now.isoformat(), len(df), run_id))
+            log.info("%s : %d lignes", extractor.name, len(df))
+        (tmp / "metadata.json").write_text(json.dumps([asdict(r) for r in results], indent=2))
+        tmp.rename(final)  # le dossier n'a son vrai nom que si tout a réussi
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)  # on nettoie, puis on relance l'erreur
+        raise
     return results
 
 
-def main() -> None:
+def main(sales_path: Path | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    source = Path("data/source")
-    run_extraction([
-        CsvExtractor(source / "dirty" / "sales.csv"),
-        ExcelExtractor(source / "products.xlsx"),
-        SqliteExtractor(source / "customers.sqlite"),
-        ApiExtractor("http://127.0.0.1:8000/stores"),
-    ], Path("data/raw"))
+    target_sales = sales_path or config.paths.dirty_sales_csv
+    try:
+        run_extraction(
+            [
+                CsvExtractor(target_sales),
+                ExcelExtractor(config.paths.products_excel),
+                SqliteExtractor(config.paths.customers_sqlite),
+                ApiExtractor(
+                    config.api.url,
+                    timeout=config.api.timeout_s,
+                    retries=config.api.max_retries,
+                ),
+            ],
+            config.paths.raw,
+        )
+    except ExtractionError as exc:
+        log.error("Extraction échouée : %s", exc)
+        raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ import sqlite3
 import threading
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -202,3 +203,67 @@ def test_two_runs_never_overwrite_each_other(extractors, tmp_path):
     run_extraction(extractors, raw)
     run_extraction(extractors, raw)
     assert len(list(raw.iterdir())) == 2
+
+def test_api_extractor_uses_config_settings(monkeypatch):
+    from retail_bi.config import config
+
+    captured = {}
+
+    def fake_read(self):
+        captured["url"] = self.url
+        captured["timeout"] = self.timeout
+        captured["retries"] = self.retries
+        return pd.DataFrame([
+            {
+                "store_id": "S01",
+                "store_name": "Atlas Agadir 1",
+                "city": "Agadir",
+                "region": "Souss-Massa",
+            }
+        ])
+
+    monkeypatch.setattr(ApiExtractor, "_read", fake_read)
+
+    extractor = ApiExtractor(
+        config.api.url,
+        timeout=config.api.timeout_s,
+        retries=config.api.max_retries,
+    )
+    df = extractor.extract()
+
+    assert len(df) == 1
+    assert captured == {
+        "url": config.api.url,
+        "timeout": config.api.timeout_s,
+        "retries": config.api.max_retries,
+    }
+
+def test_main_uses_config_paths_and_exits_on_extraction_error(tmp_path, monkeypatch):
+    import retail_bi.config as cfg_mod
+    from retail_bi.config import Config, DataPaths
+    from retail_bi.extract import main
+
+    missing_paths = DataPaths(
+        source=tmp_path / "source",
+        raw=tmp_path / "raw",
+        processed=tmp_path / "processed",
+        rejected=tmp_path / "rejected",
+        warehouse=tmp_path / "warehouse",
+        logs=tmp_path / "logs",
+        reports=tmp_path / "reports",
+        clean_sales_csv=tmp_path / "source" / "clean" / "sales.csv",
+        dirty_sales_csv=tmp_path / "source" / "dirty" / "sales.csv",
+        anomaly_manifest=tmp_path / "source" / "anomaly_manifest.json",
+        products_excel=tmp_path / "source" / "products.xlsx",
+        customers_sqlite=tmp_path / "source" / "customers.sqlite",
+        stores_json=tmp_path / "source" / "stores.json",
+        warehouse_db=tmp_path / "warehouse" / "atlas_retail.duckdb",
+    )
+    test_config = Config(paths=missing_paths)
+    monkeypatch.setattr(cfg_mod, "config", test_config)
+    monkeypatch.setattr("retail_bi.extract.config", test_config, raising=False)
+
+    with pytest.raises(SystemExit) as exc_info:
+        main()
+
+    assert exc_info.value.code == 1

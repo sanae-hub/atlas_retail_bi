@@ -106,22 +106,56 @@ def test_manifest_counts_reconcile_with_an_independent_cleaning(data):
 
 
 def test_main_writes_all_sources_and_is_reproducible(tmp_path, monkeypatch):
+    import retail_bi.config as cfg_mod
+    from retail_bi.config import Config, DataPaths
+
     sales_hashes, stores_texts, products = [], [], []
     for run in ("a", "b"):
         folder = tmp_path / run
         folder.mkdir()
         monkeypatch.chdir(folder)
-        load_generator().main()
+
+        custom_paths = DataPaths(
+            source=folder / "data" / "source",
+            raw=folder / "data" / "raw",
+            processed=folder / "data" / "processed",
+            rejected=folder / "data" / "rejected",
+            warehouse=folder / "warehouse",
+            logs=folder / "logs",
+            reports=folder / "reports",
+            clean_sales_csv=folder / "data" / "source" / "clean" / "sales.csv",
+            dirty_sales_csv=folder / "data" / "source" / "dirty" / "sales.csv",
+            anomaly_manifest=folder / "data" / "source" / "anomaly_manifest.json",
+            products_excel=folder / "data" / "source" / "products.xlsx",
+            customers_sqlite=folder / "data" / "source" / "customers.sqlite",
+            stores_json=folder / "data" / "source" / "stores.json",
+            warehouse_db=folder / "warehouse" / "atlas_retail.duckdb",
+        )
+        gen_mod = load_generator()
+        test_config = Config(paths=custom_paths)
+        monkeypatch.setattr(cfg_mod, "config", test_config)
+        monkeypatch.setattr(gen_mod, "config", test_config, raising=False)
+
+        gen_mod.main()
+
         source = folder / "data" / "source"
-        for name in ("clean/sales.csv", "dirty/sales.csv", "products.xlsx",
-                     "customers.sqlite", "stores.json", "anomaly_manifest.json"):
+        for name in (
+            "clean/sales.csv",
+            "dirty/sales.csv",
+            "products.xlsx",
+            "customers.sqlite",
+            "stores.json",
+            "anomaly_manifest.json",
+        ):
             assert (source / name).exists(), name
+
         clean_bytes = (source / "clean" / "sales.csv").read_bytes()
-        manifest = json.loads((source / "anomaly_manifest.json").read_text())
+        manifest = json.loads((source / "anomaly_manifest.json").read_text(encoding="utf-8"))
         assert manifest["clean_sales_sha256"] == hashlib.sha256(clean_bytes).hexdigest()
         sales_hashes.append(hashlib.sha256(clean_bytes).hexdigest())
         stores_texts.append((source / "stores.json").read_text(encoding="utf-8"))
         products.append(pd.read_excel(source / "products.xlsx"))
-    assert sales_hashes[0] == sales_hashes[1]  # même graine, mêmes données
+
+    assert sales_hashes[0] == sales_hashes[1]
     assert stores_texts[0] == stores_texts[1]
     pd.testing.assert_frame_equal(products[0], products[1])

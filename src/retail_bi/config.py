@@ -16,7 +16,9 @@ class DataPaths:
     reports:   Path = ROOT / "reports"
 
     # Fichiers sources
-    sales_csv:        Path = ROOT / "data" / "source" / "sales.csv"
+    clean_sales_csv:  Path = ROOT / "data" / "source" / "clean" / "sales.csv"
+    dirty_sales_csv: Path = ROOT / "data" / "source" / "dirty" / "sales.csv"
+    anomaly_manifest: Path = ROOT / "data" / "source" / "anomaly_manifest.json"
     products_excel:   Path = ROOT / "data" / "source" / "products.xlsx"
     customers_sqlite: Path = ROOT / "data" / "source" / "customers.sqlite"
     stores_json:      Path = ROOT / "data" / "source" / "stores.json"
@@ -43,6 +45,8 @@ class DataGenConfig:
 class ApiConfig:
     host: str = "127.0.0.1"
     port: int = 8000
+    timeout_s: float = 5.0
+    max_retries: int = 3
 
     @property
     def url(self) -> str:
