@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-
+from decimal import Decimal
 from datetime import datetime, timezone
 from .validate import run_validation
 
@@ -450,22 +450,55 @@ def enrich_sales(
 
 # 12. Calcul des indicateurs financiers (vectorisé)
 
-def calculate_financial_metrics(sales: pd.DataFrame) -> pd.DataFrame:
-    """Calcul vectorisé avec NumPy — arrondi à 2 décimales (ROUND_HALF_UP)."""
+def calculate_financial_metrics(
+    sales: pd.DataFrame
+) -> pd.DataFrame:
+
+    """Calcul vectorisé en centimes avec ROUND_HALF_UP."""
+
     sales = sales.copy()
 
-    qty      = sales["quantity"].to_numpy(dtype=np.float64)
-    price    = sales["unit_price_mad"].to_numpy(dtype=np.float64)
-    discount = sales["discount_rate"].to_numpy(dtype=np.float64)
-    cost     = sales["unit_cost_mad"].to_numpy(dtype=np.float64)
+    # Conversion en entiers
+    qty = sales["quantity"].to_numpy(dtype=np.int64)
 
-    net_revenue  = np.round(qty * price * (1.0 - discount), 2)
-    total_cost   = np.round(qty * cost, 2)
-    gross_profit = np.round(net_revenue - total_cost, 2)
+    price_scaled = sales["unit_price_mad"].to_numpy(
+        dtype=np.float64
+    ) * 100
 
-    sales["net_revenue_mad"]  = net_revenue
-    sales["total_cost_mad"]   = total_cost
-    sales["gross_profit_mad"] = gross_profit
+    cost_scaled = sales["unit_cost_mad"].to_numpy(
+        dtype=np.float64
+    ) * 100
+
+    discount_scaled = sales["discount_rate"].to_numpy(
+        dtype=np.float64
+    ) * 100
+
+    # Vérification de la précision des données
+    for values in [price_scaled, cost_scaled, discount_scaled]:
+        if not np.isclose(
+            values, np.rint(values), atol=1e-7, rtol=0
+        ).all():
+            raise ValueError(
+                "Précision des données incompatible avec le calcul en centimes."
+            )
+
+    price = np.rint(price_scaled).astype(np.int64)
+    cost = np.rint(cost_scaled).astype(np.int64)
+    discount = np.rint(discount_scaled).astype(np.int64)
+
+    # Calcul du chiffre d'affaires avec ROUND_HALF_UP
+    numerator = qty * price * (100 - discount)
+
+    net_revenue = (numerator + 50) // 100
+
+    # Calcul du coût total et de la marge brute
+    total_cost = qty * cost
+    gross_profit = net_revenue - total_cost
+
+    # Conversion finale des centimes en MAD
+    sales["net_revenue_mad"] = net_revenue / 100
+    sales["total_cost_mad"] = total_cost / 100
+    sales["gross_profit_mad"] = gross_profit / 100
 
     return sales
 
@@ -480,9 +513,11 @@ def validate_financial_consistency(sales: pd.DataFrame):
     )
 
     consistency = bool(
-        (
-            sales["gross_profit_mad"]
-            == expected_profit
+        np.isclose(
+            sales["gross_profit_mad"].to_numpy(dtype=float),
+            expected_profit.to_numpy(dtype=float),
+            atol=0.000001,
+            rtol=0
         ).all()
     )
 
