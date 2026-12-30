@@ -18,16 +18,24 @@ data/source/
 data/raw/
 data/processed/
 data/rejected/
+data/quality/
 
 # Entrepôt DuckDB
 warehouse/*.duckdb
 warehouse/*.db
+warehouse/export/
+
+# Raw Parquet snapshots
+data/raw/*/
 
 # Logs
 logs/
 
 # Rapports générés
 reports/
+
+# Slide de présentation (généré)
+docs/star_schema_slide.md
 
 # Secrets et configuration locale
 .env
