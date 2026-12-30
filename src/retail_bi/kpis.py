@@ -245,7 +245,7 @@ def pivot_city_category(df: pd.DataFrame) -> pd.DataFrame:
 def low_margin_products(df: pd.DataFrame, max_margin_pct: float | None = None) -> pd.DataFrame:
     """Produits vendus en volume mais avec une marge faible ou négative."""
     if max_margin_pct is None:
-        max_margin_pct = config.quality.low_margin_pct
+        max_margin_pct = getattr(config.quality, "low_margin_pct", 10.0)
     products = breakdown(df, ["category", "product_name"])
     median_units = products["units_sold"].median()
     flagged = products[(products["gross_margin_pct"] < max_margin_pct)
